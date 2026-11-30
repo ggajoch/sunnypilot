@@ -10,6 +10,12 @@ from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode as SpeedLimitMode
+from opendbc.car.toyota.values import ToyotaFlags
+
+
+def has_speed_limit_assist_button(CP: car.CarParams) -> bool:
+  # Toyota SecOC radar-ACC (Yaris): opendbc reports the LKAS short press as altButton2 for SLA
+  return CP.brand == "toyota" and bool(CP.flags & ToyotaFlags.SECOC) and bool(CP.flags & ToyotaFlags.RADAR_ACC)
 
 
 def compare_cluster_target(v_cruise_cluster: float, target_set_speed: float, is_metric: bool) -> tuple[bool, bool]:

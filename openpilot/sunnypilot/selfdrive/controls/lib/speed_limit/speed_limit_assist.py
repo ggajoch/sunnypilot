@@ -17,7 +17,8 @@ from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import PCM_LONG_REQUIRED_MAX_SET_SPEED, CONFIRM_SPEED_THRESHOLD
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import compare_cluster_target, set_speed_limit_assist_availability
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import compare_cluster_target, set_speed_limit_assist_availability, \
+                                                                            has_speed_limit_assist_button
 
 ButtonType = car.CarState.ButtonEvent.Type
 EventNameSP = custom.OnroadEventSP.EventName
@@ -44,6 +45,9 @@ V_CRUISE_UNSET = 255.
 CRUISE_BUTTONS_PLUS = (ButtonType.accelCruise, ButtonType.resumeCruise)
 CRUISE_BUTTONS_MINUS = (ButtonType.decelCruise, ButtonType.setCruise)
 CRUISE_BUTTON_CONFIRM_HOLD = 0.5  # secs.
+
+SPEED_LIMIT_ASSIST_BUTTON = ButtonType.altButton2  # Toyota SecOC radar-ACC: LKAS short press
+RESUME_SET_SPEED_TOLERANCE = 1  # km/h or mph. Set speed back at the last one after engaging: RES, otherwise SET
 
 
 class SpeedLimitAssist:
@@ -93,6 +97,15 @@ class SpeedLimitAssist:
     self._minus_hold = 0.
     self._release_toggle_prev = 0
 
+    # button mode: a steering wheel button switches SLA on and off, the set speed is only the ceiling (no 120/130 handshake)
+    self.button_mode = self.pcm_op_long and has_speed_limit_assist_button(CP)
+    self._button_pressed = False
+    self._button_on = False
+    self._resume_on = False
+    self._cruise_engaged_prev = False
+    self._engage_timer = 0
+    self._last_set_speed_conv = 0
+
     # TODO-SP: SLA's own output_a_target for planner
     # Solution functions mapped to respective states
     self.acceleration_solutions = {
@@ -121,7 +134,7 @@ class SpeedLimitAssist:
     return bool(self.v_cruise_cluster_conv < CONFIRM_SPEED_THRESHOLD[self.is_metric])
 
   def update_active_event(self, events_sp: EventsSP) -> None:
-    if self.v_cruise_cluster_below_confirm_speed_threshold:
+    if self.v_cruise_cluster_below_confirm_speed_threshold and not self.button_mode:
       events_sp.add(EventNameSP.speedLimitChanged)
     else:
       events_sp.add(EventNameSP.speedLimitActive)
@@ -156,6 +169,8 @@ class SpeedLimitAssist:
       self._plus_hold = max(self._plus_hold, now + CRUISE_BUTTON_CONFIRM_HOLD)
     if any((released >> b) & 1 for b in CRUISE_BUTTONS_MINUS):
       self._minus_hold = max(self._minus_hold, now + CRUISE_BUTTON_CONFIRM_HOLD)
+    if self.button_mode and (released >> SPEED_LIMIT_ASSIST_BUTTON) & 1:
+      self._button_pressed = True
 
   def _get_button_release(self, req_plus: bool, req_minus: bool) -> bool:
     now = time.monotonic()
@@ -360,11 +375,50 @@ class SpeedLimitAssist:
 
     return enabled, active
 
+  def update_state_machine_button_mode(self, cruise_engaged: bool):
+    # The button switches SLA while cruise is engaged, and the state the next RES restores while it is not.
+    # Cruise off turns SLA off. After engaging, RES (set speed back at the last one) restores the last state, SET starts without SLA.
+    # Cruise buttons aren't on CAN for these cars, so RES and SET are told apart by the set speed after DISABLED_GUARD_PERIOD.
+    pressed, self._button_pressed = self._button_pressed, False
+
+    if cruise_engaged:
+      if not self._cruise_engaged_prev:
+        self._button_on = False
+        self._engage_timer = int(DISABLED_GUARD_PERIOD / DT_MDL)
+      elif self._engage_timer > 0:
+        self._engage_timer -= 1
+        if self._engage_timer == 0:
+          resumed = self._last_set_speed_conv > 0 and abs(self.v_cruise_cluster_conv - self._last_set_speed_conv) <= RESUME_SET_SPEED_TOLERANCE
+          self._button_on = self._resume_on and resumed
+
+      if pressed:
+        self._button_on = not self._button_on
+        self._engage_timer = 0
+      if self._engage_timer == 0:
+        self._last_set_speed_conv = self.v_cruise_cluster_conv
+    else:
+      if self._cruise_engaged_prev:
+        self._resume_on = self._button_on
+      self._button_on = False
+      if pressed:
+        self._resume_on = not self._resume_on
+    self._cruise_engaged_prev = cruise_engaged
+
+    if not (self._button_on and self.enabled):
+      self.state = SpeedLimitAssistState.disabled
+    elif self._has_speed_limit:
+      self.state = SpeedLimitAssistState.adapting if self.v_offset < LIMIT_SPEED_OFFSET_TH else SpeedLimitAssistState.active
+    else:
+      self.state = SpeedLimitAssistState.pending
+
+    return self.state in ENABLED_STATES, self.state in ACTIVE_STATES
+
   def update_events(self, events_sp: EventsSP) -> None:
     if self.state == SpeedLimitAssistState.preActive:
       events_sp.add(EventNameSP.speedLimitPreActive)
 
-    if self.state == SpeedLimitAssistState.pending and self._state_prev != SpeedLimitAssistState.pending:
+    # button mode: pending only means no speed limit yet, the set speed is the ceiling
+    if self.state == SpeedLimitAssistState.pending and self._state_prev != SpeedLimitAssistState.pending and not self.button_mode:
       events_sp.add(EventNameSP.speedLimitPending)
 
     if self.is_active:
@@ -380,7 +434,8 @@ class SpeedLimitAssist:
           self.update_active_event(events_sp)
 
   def update(self, long_enabled: bool, long_override: bool, v_ego: float, a_ego: float, v_cruise_cluster: float, speed_limit: float,
-             speed_limit_final_last: float, has_speed_limit: bool, distance: float, events_sp: EventsSP) -> None:
+             speed_limit_final_last: float, has_speed_limit: bool, distance: float, events_sp: EventsSP,
+             cruise_engaged: bool = False) -> None:
     self.long_enabled = long_enabled
     self.v_ego = v_ego
     self.a_ego = a_ego
@@ -394,7 +449,9 @@ class SpeedLimitAssist:
     self.update_calculations(v_cruise_cluster)
 
     self._state_prev = self.state
-    if self.pcm_op_long:
+    if self.button_mode:
+      self.is_enabled, self.is_active = self.update_state_machine_button_mode(cruise_engaged)
+    elif self.pcm_op_long:
       self.is_enabled, self.is_active = self.update_state_machine_pcm_op_long()
     else:
       self.is_enabled, self.is_active = self.update_state_machine_non_pcm_long()
