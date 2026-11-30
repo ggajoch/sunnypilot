@@ -146,7 +146,7 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
     model = sm['modelV2']
     radar_state = sm['radarState'] if sm.valid['radarState'] else None
     lead_one = radar_state.leadOne if radar_state else None
-    render_lead_indicator = self._longitudinal_control and radar_state is not None
+    render_lead_indicator = radar_state is not None  # also with stock ACC: the radar lead (e.g. ARS510) is useful to see
 
     # Update model data when needed
     model_updated = sm.updated['modelV2']
