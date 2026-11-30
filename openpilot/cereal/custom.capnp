@@ -389,6 +389,7 @@ struct CarControlSP @0xa5cd762cd951a455 {
   leadOne @2 :LeadData;
   leadTwo @3 :LeadData;
   intelligentCruiseButtonManagement @4 :IntelligentCruiseButtonManagement;
+  hudSpeedLimit @5 :Float32;  # m/s for the car's cluster road sign, 0: no sign
 
   struct Param {
     key @0 :Text;

@@ -10,13 +10,16 @@ import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log, custom
 
 from opendbc.car import structs
+from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.selfdrive.controls.lib.blinker_pause_lateral import BlinkerPauseLateral
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_v0 import LatControlTorque as LatControlTorqueV0
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import has_speed_limit_assist_button
 
 
 class ControlsExt(ModelStateBase):
@@ -34,8 +37,10 @@ class ControlsExt(ModelStateBase):
     self.CP_SP = messaging.log_from_bytes(params.get("CarParamsSP", block=True), custom.CarParamsSP)
     cloudlog.info("controlsd_ext got CarParamsSP")
 
-    self.sm_services_ext = ['radarState', 'selfdriveStateSP']
+    self.sm_services_ext = ['radarState', 'selfdriveStateSP', 'longitudinalPlanSP']
     self.pm_services_ext = ['carControlSP']
+
+    self.hud_speed_limit = CP.openpilotLongitudinalControl and has_speed_limit_assist_button(CP)
 
   def initialize_lateral_control(self, lac, CI, dt):
     if self.CP.lateralTuning.which() == 'torque' and self.params.get("TorqueControlTune") == 0.0:
@@ -108,8 +113,15 @@ class ControlsExt(ModelStateBase):
       'vTarget': icbm_src.vTarget,
     }
 
+    # Car's road sign: SLA's target while SLA is on, the set speed (the ceiling) when it has no speed limit yet, otherwise no sign
+    hud_speed_limit = 0.0
+    if self.hud_speed_limit:
+      assist = sm['longitudinalPlanSP'].speedLimit.assist
+      if assist.enabled:
+        hud_speed_limit = assist.vTarget if assist.vTarget < V_CRUISE_UNSET else sm['carState'].vCruiseCluster * CV.KPH_TO_MS
+
     return custom.CarControlSP.new_message(leadOne=self._leads[0], leadTwo=self._leads[1], mads=mads,
-                                           intelligentCruiseButtonManagement=icbm)
+                                           intelligentCruiseButtonManagement=icbm, hudSpeedLimit=hud_speed_limit)
 
   @staticmethod
   def publish_ext(CC_SP: custom.CarControlSP, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:
