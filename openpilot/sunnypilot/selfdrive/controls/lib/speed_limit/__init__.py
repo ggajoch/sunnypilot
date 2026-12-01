@@ -15,6 +15,7 @@ OFFSET_BAND_EDGES = {
 }
 OFFSET_BAND_PARAMS = tuple(f"SpeedLimitOffsetBand{i + 1}" for i in range(len(OFFSET_BAND_EDGES[True]) + 1))
 OFFSET_LIMITS = (-30, 30)  # km/h or mph, the same range as SpeedLimitValueOffset in the settings
+MAP_LOOKAHEAD_MAX = 10  # s, SpeedLimitMapLookaheadHigher
 
 # Speed Limit Assist constants
 PCM_LONG_REQUIRED_MAX_SET_SPEED = {

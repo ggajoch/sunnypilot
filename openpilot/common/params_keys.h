@@ -294,6 +294,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"SpeedLimitOffsetBand5", {PERSISTENT | BACKUP, INT, "0"}},
     {"SpeedLimitOffsetBand6", {PERSISTENT | BACKUP, INT, "0"}},
     {"SpeedLimitOffsetBand7", {PERSISTENT | BACKUP, INT, "0"}},
+    {"SpeedLimitMapLookaheadHigher", {PERSISTENT | BACKUP, INT, "0"}},
 
     // Smart Cruise Control
     {"MapTargetVelocities", {CLEAR_ON_ONROAD_TRANSITION, STRING}},

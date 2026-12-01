@@ -1074,6 +1074,16 @@
                       "value": 3
                     }
                   ]
+                },
+                {
+                  "key": "SpeedLimitMapLookaheadHigher",
+                  "widget": "option",
+                  "title": "Adopt Higher Map Limits Early",
+                  "description": "Use a higher speed limit from the map this many seconds before it starts, at the current speed. 0 is off.",
+                  "min": 0,
+                  "max": 10,
+                  "step": 1,
+                  "unit": "seconds"
                 }
               ]
             }
