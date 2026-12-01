@@ -189,6 +189,8 @@ sections:
         label: Fixed
       - value: 2
         label: Percentage
+      - value: 3
+        label: Bands
     - key: SpeedLimitValueOffset
       widget: option
       title: Speed Limit Offset Value
@@ -203,6 +205,108 @@ sections:
         key: SpeedLimitOffsetType
         op: '>'
         value: 0
+      - type: param_compare
+        key: SpeedLimitOffsetType
+        op: '<'
+        value: 3
+    - key: SpeedLimitOffsetBand1
+      widget: option
+      title: 'Offset: Limits up to 30 km/h (25 mph)'
+      min: -30
+      max: 30
+      step: 1
+      unit:
+        metric: km/h
+        imperial: mph
+      visibility:
+      - type: param_compare
+        key: SpeedLimitOffsetType
+        op: '>='
+        value: 3
+    - key: SpeedLimitOffsetBand2
+      widget: option
+      title: 'Offset: Limits 31-40 km/h (26-35 mph)'
+      min: -30
+      max: 30
+      step: 1
+      unit:
+        metric: km/h
+        imperial: mph
+      visibility:
+      - type: param_compare
+        key: SpeedLimitOffsetType
+        op: '>='
+        value: 3
+    - key: SpeedLimitOffsetBand3
+      widget: option
+      title: 'Offset: Limits 41-50 km/h (36-45 mph)'
+      min: -30
+      max: 30
+      step: 1
+      unit:
+        metric: km/h
+        imperial: mph
+      visibility:
+      - type: param_compare
+        key: SpeedLimitOffsetType
+        op: '>='
+        value: 3
+    - key: SpeedLimitOffsetBand4
+      widget: option
+      title: 'Offset: Limits 51-70 km/h (46-55 mph)'
+      min: -30
+      max: 30
+      step: 1
+      unit:
+        metric: km/h
+        imperial: mph
+      visibility:
+      - type: param_compare
+        key: SpeedLimitOffsetType
+        op: '>='
+        value: 3
+    - key: SpeedLimitOffsetBand5
+      widget: option
+      title: 'Offset: Limits 71-90 km/h (56-65 mph)'
+      min: -30
+      max: 30
+      step: 1
+      unit:
+        metric: km/h
+        imperial: mph
+      visibility:
+      - type: param_compare
+        key: SpeedLimitOffsetType
+        op: '>='
+        value: 3
+    - key: SpeedLimitOffsetBand6
+      widget: option
+      title: 'Offset: Limits 91-120 km/h (66-70 mph)'
+      min: -30
+      max: 30
+      step: 1
+      unit:
+        metric: km/h
+        imperial: mph
+      visibility:
+      - type: param_compare
+        key: SpeedLimitOffsetType
+        op: '>='
+        value: 3
+    - key: SpeedLimitOffsetBand7
+      widget: option
+      title: 'Offset: Limits above 120 km/h (70 mph)'
+      min: -30
+      max: 30
+      step: 1
+      unit:
+        metric: km/h
+        imperial: mph
+      visibility:
+      - type: param_compare
+        key: SpeedLimitOffsetType
+        op: '>='
+        value: 3
 - id: smart_cruise
   title: Smart Cruise Control
   description: ''

@@ -14,7 +14,8 @@ from openpilot.cereal import custom
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE
 
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver, ALL_SOURCES
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Policy
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
+from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 
 SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
@@ -166,3 +167,48 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     assert resolver.source == SpeedLimitSource.map
     self.assertAlmostEqual(resolver.speed_limit, limit_kph * CV.KPH_TO_MS, places=5)
     self.assertAlmostEqual(resolver.distance, distance, delta=0.1)
+
+
+def map_sm_mock(mocker, limit_kph, ahead_kph=0, ahead_distance=0., map_age=0.):
+  live_map_data = create_mock({
+    'speedLimit': limit_kph * CV.KPH_TO_MS,
+    'speedLimitValid': limit_kph > 0,
+    'speedLimitAhead': ahead_kph * CV.KPH_TO_MS,
+    'speedLimitAheadValid': ahead_kph > 0,
+    'speedLimitAheadDistance': ahead_distance,
+  }, mocker)
+  car_state_sp = create_mock({'speedLimit': 0.}, mocker)
+  sm_mock = mocker.MagicMock()
+  sm_mock.__getitem__.side_effect = lambda key: {
+    'liveMapDataSP': live_map_data,
+    'carStateSP': car_state_sp,
+  }[key]
+  sm_mock.recv_time = {'gpsLocation': time.monotonic(), 'liveMapDataSP': time.monotonic() - map_age}
+  return sm_mock
+
+
+def map_resolver(**params):
+  p = Params()
+  p.put_bool("IsMetric", True, block=True)
+  p.put("SpeedLimitPolicy", int(Policy.map_data_only), block=True)
+  for key, value in params.items():
+    p.put(key, value, block=True)
+  return SpeedLimitResolver()
+
+
+class TestSpeedLimitOffsetBands(OpenpilotTestCase):
+  def test_band_per_limit(self, mocker):
+    bands = {f"SpeedLimitOffsetBand{i + 1}": i + 1 for i in range(7)}
+    resolver = map_resolver(SpeedLimitOffsetType=int(OffsetType.bands), **bands)
+    for limit_kph, band in ((20, 1), (30, 1), (40, 2), (50, 3), (60, 4), (70, 4), (80, 5), (90, 5), (100, 6), (120, 6), (140, 7)):
+      for _ in range(25):  # past a params reload, which must keep the bands
+        resolver.update(10., map_sm_mock(mocker, limit_kph))
+      self.assertAlmostEqual(resolver.speed_limit_offset, band * CV.KPH_TO_MS, places=6, msg=(limit_kph, band))
+      self.assertAlmostEqual(resolver.speed_limit_final, (limit_kph + band) * CV.KPH_TO_MS, places=6)
+
+  def test_band_offsets_clipped(self, mocker):
+    resolver = map_resolver(SpeedLimitOffsetType=int(OffsetType.bands), SpeedLimitOffsetBand3=45, SpeedLimitOffsetBand4=-50)
+    resolver.update(10., map_sm_mock(mocker, 50))
+    self.assertAlmostEqual(resolver.speed_limit_offset, 30 * CV.KPH_TO_MS, places=6)
+    resolver.update(10., map_sm_mock(mocker, 60))
+    self.assertAlmostEqual(resolver.speed_limit_offset, -30 * CV.KPH_TO_MS, places=6)
