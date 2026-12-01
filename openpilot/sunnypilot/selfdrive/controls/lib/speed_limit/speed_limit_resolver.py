@@ -4,6 +4,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import bisect
 import time
 
 import openpilot.cereal.messaging as messaging
@@ -13,7 +14,8 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD, get_sanitize_int_param
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC, OFFSET_BAND_EDGES, \
+                                                                    OFFSET_BAND_PARAMS, OFFSET_LIMITS
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
 
 SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
@@ -67,6 +69,7 @@ class SpeedLimitResolver:
       self.params
     )
     self.offset_value = self.params.get("SpeedLimitValueOffset", return_default=True)
+    self.offset_bands = self._read_offset_bands()
 
     self.speed_limit = 0.
     self.speed_limit_last = 0.
@@ -95,6 +98,11 @@ class SpeedLimitResolver:
       self.is_metric = self.params.get_bool("IsMetric")
       self.offset_type = self.params.get("SpeedLimitOffsetType", return_default=True)
       self.offset_value = self.params.get("SpeedLimitValueOffset", return_default=True)
+      self.offset_bands = self._read_offset_bands()
+
+  def _read_offset_bands(self) -> list[int]:
+    lo, hi = OFFSET_LIMITS
+    return [max(lo, min(hi, self.params.get(key, return_default=True) or 0)) for key in OFFSET_BAND_PARAMS]
 
   def _get_speed_limit_offset(self) -> float:
     if self.offset_type == OffsetType.off:
@@ -103,6 +111,10 @@ class SpeedLimitResolver:
       return float(self.offset_value * (CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS))
     elif self.offset_type == OffsetType.percentage:
       return float(self.offset_value * 0.01 * self.speed_limit)
+    elif self.offset_type == OffsetType.bands:
+      speed_conv = CV.MS_TO_KPH if self.is_metric else CV.MS_TO_MPH
+      band = bisect.bisect_left(OFFSET_BAND_EDGES[self.is_metric], round(self.speed_limit * speed_conv))
+      return float(self.offset_bands[band] * (CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS))
     else:
       raise NotImplementedError("Offset not supported")
 
