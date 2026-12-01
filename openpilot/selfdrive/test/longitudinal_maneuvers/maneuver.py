@@ -1,3 +1,5 @@
+import time
+
 import numpy as np
 
 from opendbc.car.honda.interface import CarInterface
@@ -9,6 +11,13 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.controls.radard import _LEAD_ACCEL_TAU
+
+
+class ManeuverSubMaster(dict):
+  # The messages of one step, with the receive times the planner reads from a SubMaster
+  def __init__(self, msgs):
+    super().__init__(msgs)
+    self.recv_time = dict.fromkeys(msgs, time.monotonic())
 
 
 class Maneuver:
@@ -82,7 +91,7 @@ class Maneuver:
     }
 
   def _step(self, i):
-    self.planner.update(self._make_messages(i))
+    self.planner.update(ManeuverSubMaster(self._make_messages(i)))
     a_ego = self.planner.output_a_target
     if self.planner.output_should_stop:
       a_ego = min(-0.5, a_ego)
