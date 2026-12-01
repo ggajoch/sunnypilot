@@ -15,7 +15,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD, get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC, OFFSET_BAND_EDGES, \
-                                                                    OFFSET_BAND_PARAMS, OFFSET_LIMITS
+                                                                    OFFSET_BAND_PARAMS, OFFSET_LIMITS, MAP_LOOKAHEAD_MAX
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
 
 SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
@@ -70,6 +70,7 @@ class SpeedLimitResolver:
     )
     self.offset_value = self.params.get("SpeedLimitValueOffset", return_default=True)
     self.offset_bands = self._read_offset_bands()
+    self.lookahead_higher = self._read_map_lookahead()
 
     self.speed_limit = 0.
     self.speed_limit_last = 0.
@@ -99,10 +100,14 @@ class SpeedLimitResolver:
       self.offset_type = self.params.get("SpeedLimitOffsetType", return_default=True)
       self.offset_value = self.params.get("SpeedLimitValueOffset", return_default=True)
       self.offset_bands = self._read_offset_bands()
+      self.lookahead_higher = self._read_map_lookahead()
 
   def _read_offset_bands(self) -> list[int]:
     lo, hi = OFFSET_LIMITS
     return [max(lo, min(hi, self.params.get(key, return_default=True) or 0)) for key in OFFSET_BAND_PARAMS]
+
+  def _read_map_lookahead(self) -> int:
+    return max(0, min(MAP_LOOKAHEAD_MAX, self.params.get("SpeedLimitMapLookaheadHigher", return_default=True) or 0))
 
   def _get_speed_limit_offset(self) -> float:
     if self.offset_type == OffsetType.off:
@@ -163,6 +168,11 @@ class SpeedLimitResolver:
       if distance_to_speed_limit_ahead <= adapt_distance:
         self.limit_solutions[SpeedLimitSource.map] = next_speed_limit
         self.distance_solutions[SpeedLimitSource.map] = distance_to_speed_limit_ahead
+
+    # A higher limit ahead, SpeedLimitMapLookaheadHigher seconds early; driving away from the change point gives it back
+    elif next_speed_limit > speed_limit and 0 < self.lookahead_higher and distance_to_speed_limit_ahead <= self.lookahead_higher * v_start:
+      self.limit_solutions[SpeedLimitSource.map] = next_speed_limit
+      self.distance_solutions[SpeedLimitSource.map] = distance_to_speed_limit_ahead
 
   def _get_source_solution_according_to_policy(self) -> custom.LongitudinalPlanSP.SpeedLimit.Source:
     sources_for_policy = self._policy_to_sources_map[Policy(self.policy)]

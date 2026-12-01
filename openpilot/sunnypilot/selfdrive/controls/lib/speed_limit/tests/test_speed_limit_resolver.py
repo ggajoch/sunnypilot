@@ -212,3 +212,38 @@ class TestSpeedLimitOffsetBands(OpenpilotTestCase):
     self.assertAlmostEqual(resolver.speed_limit_offset, 30 * CV.KPH_TO_MS, places=6)
     resolver.update(10., map_sm_mock(mocker, 60))
     self.assertAlmostEqual(resolver.speed_limit_offset, -30 * CV.KPH_TO_MS, places=6)
+
+
+def kph(resolver):
+  return round(resolver.speed_limit * CV.MS_TO_KPH)
+
+
+class TestMapLimitLookaheadHigher(OpenpilotTestCase):
+  def test_off_by_default(self, mocker):
+    resolver = map_resolver()
+    resolver.update(14., map_sm_mock(mocker, 50, ahead_kph=70, ahead_distance=1.))
+    assert kph(resolver) == 50
+    resolver.update(14., map_sm_mock(mocker, 50, ahead_kph=70, ahead_distance=10., map_age=1.))
+    assert kph(resolver) == 50  # the car is past the change point since mapd measured it, the map hasn't switched yet
+
+  def test_higher_limit_early(self, mocker):
+    resolver = map_resolver(SpeedLimitMapLookaheadHigher=3)
+    resolver.update(15., map_sm_mock(mocker, 50, ahead_kph=70, ahead_distance=46.))
+    assert kph(resolver) == 50  # 3 s at 15 m/s is 45 m
+    resolver.update(15., map_sm_mock(mocker, 50, ahead_kph=70, ahead_distance=45.))
+    assert kph(resolver) == 70
+
+  def test_driving_away_from_the_change_lets_it_go(self, mocker):
+    # passed the point without the map switching (a turn, or the point is off): back to the current limit
+    resolver = map_resolver(SpeedLimitMapLookaheadHigher=5)
+    resolver.update(14., map_sm_mock(mocker, 50, ahead_kph=90, ahead_distance=20.))
+    assert kph(resolver) == 90
+    resolver.update(14., map_sm_mock(mocker, 50, ahead_kph=90, ahead_distance=75.))
+    assert kph(resolver) == 50
+
+  def test_leaves_lower_limits_to_the_braking_distance(self, mocker):
+    resolver = map_resolver(SpeedLimitMapLookaheadHigher=10)
+    resolver.update(20., map_sm_mock(mocker, 70, ahead_kph=50, ahead_distance=150.))
+    assert kph(resolver) == 70  # 10 s at 20 m/s would be 200 m, the braking distance is 103.5 m
+    resolver.update(20., map_sm_mock(mocker, 70, ahead_kph=50, ahead_distance=103.))
+    assert kph(resolver) == 50
