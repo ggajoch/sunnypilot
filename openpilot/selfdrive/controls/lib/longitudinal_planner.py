@@ -23,6 +23,20 @@ J_CRUISE_BP = [0., 10.0, 25., 40.]
 A_CRUISE_MIN = -0.5
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 
+LAUNCH_MAX_DREL = 15.  # m, a lead this close at a stop is the car we queue behind
+LAUNCH_LEAD_DV = 1.  # m/s the lead pulls away faster than ego
+LAUNCH_ACCEL_MAX = 1.5  # m/s^2
+LAUNCH_FADE_BP = [3., 5.]  # m/s, the launch hands back to the model over this speed range
+
+
+def get_launch_accel(a_e2e, should_stop_e2e, a_mpc, v_ego, v_lead):
+  # leaving a stop behind a lead the model starts timidly (+0.1..0.3 m/s^2 while the lead pulls away, Yaris rlogs 2026-12-01),
+  # so the lead's plan sets the pace up to 5 m/s. The model still holds or brakes the car whenever it wants to.
+  if should_stop_e2e or a_e2e < 0. or v_lead < v_ego + LAUNCH_LEAD_DV:
+    return a_e2e
+  w = float(np.interp(v_ego, LAUNCH_FADE_BP, [1., 0.]))
+  return max(a_e2e, w * min(a_mpc, LAUNCH_ACCEL_MAX) + (1. - w) * a_e2e)
+
 
 def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt):
   target_accel = smooth_value(v_cruise - v_ego, a_cruise_prev, tau=1.0, dt=dt)
@@ -47,6 +61,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.a_cruise = init_a
     self.output_a_target = init_a
     self.output_should_stop = False
+    self.launch_lead = False
 
     self.v_desired_trajectory = np.zeros(CONTROL_N)
     self.a_desired_trajectory = np.zeros(CONTROL_N)
@@ -118,6 +133,14 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+
+    lead = sm['radarState'].leadOne
+    if sm['carState'].standstill and lead.present and lead.dRel < LAUNCH_MAX_DREL:
+      self.launch_lead = True  # stays set while the car waits for the PCM and the lead pulls further away
+    elif reset_state or v_ego > LAUNCH_FADE_BP[-1] or not lead.present:
+      self.launch_lead = False
+    if self.launch_lead:
+      output_a_target_e2e = get_launch_accel(output_a_target_e2e, output_should_stop_e2e, output_a_target_mpc, v_ego, lead.vLead)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),
