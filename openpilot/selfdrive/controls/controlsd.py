@@ -52,6 +52,8 @@ class Controls(ControlsExt):
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
+    self.lane_visible = [True, True]  # left, right
+    self.lane_timer = [0., 0.]
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -189,8 +191,15 @@ class Controls(ControlsExt):
     hudControl.leadDistanceBars = self.sm['selfdriveState'].personality.raw + 1
     hudControl.visualAlert = self.sm['selfdriveState'].alertHudVisual
 
-    hudControl.rightLaneVisible = True
-    hudControl.leftLaneVisible = True
+    # Toyota: lane lines on the dash from the model, StarPilot's hysteresis: on after 1 s above 0.55, off after 0.25 s below 0.40
+    lane_probs = self.sm['modelV2'].laneLineProbs
+    if self.CP.brand == "toyota" and len(lane_probs) == 4:
+      for i, visible in enumerate(self.lane_visible):
+        changing = lane_probs[i + 1] < 0.40 if visible else lane_probs[i + 1] > 0.55
+        self.lane_timer[i] = self.lane_timer[i] + DT_CTRL if changing else 0.
+        if self.lane_timer[i] > (0.25 if visible else 1.0) - 1e-6:
+          self.lane_visible[i], self.lane_timer[i] = not visible, 0.
+    hudControl.leftLaneVisible, hudControl.rightLaneVisible = self.lane_visible
     if self.sm.valid['driverAssistance']:
       hudControl.leftLaneDepart = self.sm['driverAssistance'].leftLaneDeparture
       hudControl.rightLaneDepart = self.sm['driverAssistance'].rightLaneDeparture
