@@ -1,0 +1,21 @@
+VERSION ""
+
+
+NS_ :
+    NS_DESC_
+    CM_
+    BA_DEF_
+    BA_
+    VAL_
+
+BS_:
+
+BU_: XXX FCM DS1
+
+BO_ 257 CAM_BUTTONS: 6 FCM
+ SG_ DISTANCE_BTN : 7|4@0+ (1,0) [0|15] "" DS1
+ SG_ LKAS_BTN : 3|4@0+ (1,0) [0|15] "" DS1
+
+CM_ BO_ 257 "Steering wheel buttons the front camera passes to the radar on their private CAN link (comma bus 1). The buttons are wired to the camera (resistor ladder). Seen on the 2020 EU Yaris (SecOC, radar ACC).";
+CM_ SG_ 257 DISTANCE_BTN "1 released, 2 pressed";
+CM_ SG_ 257 LKAS_BTN "1 released, 2 pressed; 0xD during the first ~6 s after camera start";
