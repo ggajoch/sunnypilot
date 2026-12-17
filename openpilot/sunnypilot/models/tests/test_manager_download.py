@@ -28,7 +28,7 @@ from unittest import mock
 from openpilot.cereal import custom
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.sunnypilot.models import manager as manager_module
-from openpilot.sunnypilot.models.fetcher import ModelFetcher, get_cached_bundles
+from openpilot.sunnypilot.models.fetcher import ModelFetcher, ModelParser, get_cached_bundles
 from openpilot.sunnypilot.models import helpers
 from openpilot.sunnypilot.models.helpers import (ACTIVE_BUNDLE_KEYS, get_active_bundle, get_active_source, get_selected_bundle,
                                                   resolve_bundle_by_ref, validate_active_bundles)
@@ -453,6 +453,7 @@ class TestProcessArtifact(ManagerDownloadTestBase):
     ds = custom.ModelManagerSP.DownloadStatus
     for source, other in (("qcom", "chestnut"), ("chestnut", "qcom")): # bernoulli
       with self.subTest(source=source):
+        self.manager.chestnut_present = source == "chestnut"
         self.make_artifact()
         self._bundle.ref = f"{source}-ref"
         self._bundle.minimumSelectorVersion = helpers.REQUIRED_JSON_VERSION
@@ -464,6 +465,15 @@ class TestProcessArtifact(ManagerDownloadTestBase):
         assert self.artifact.downloadProgress.eta == 0 and self.artifact.downloadProgress.speed == 0
         assert self.read_path() == WHOLE_BODY
         os.remove(self.path)
+
+  def test_big_model_without_chestnut_is_picked_not_downloaded(self):
+    self.make_artifact()
+    self._bundle.ref = "big-ref"
+    self._bundle.minimumSelectorVersion = helpers.REQUIRED_JSON_VERSION
+    self.manager.params, store = self._make_params_with_store()
+    self.download_bundle("chestnut")
+    assert store[ACTIVE_BUNDLE_KEYS["chestnut"]]["ref"] == "big-ref"
+    assert not self.server.request_ranges and not os.path.exists(self.path)
 
   def test_hash_mismatch_discards_file(self):
     self.server.corrupt = True
@@ -687,6 +697,15 @@ class TestActiveBundle(OpenpilotTestCase):
     with mock.patch("openpilot.sunnypilot.models.helpers.chestnut_present", return_value=False):
       validate_active_bundles(params, {"qcom": [], "chestnut": []})
     params.remove.assert_not_called()
+
+  def test_big_pick_without_its_files_survives_until_a_chestnut_needs_them(self):
+    raw = manifest_bundle("big", "big", is_big=True)
+    catalog = {"chestnut": ModelParser.parse_models({"bundles": [raw]})}
+    params = slot_params(chestnut=catalog["chestnut"][0].to_dict())
+    for gpu in (False, True):
+      with mock.patch("openpilot.sunnypilot.models.helpers.chestnut_present", return_value=gpu):
+        validate_active_bundles(params, catalog)
+      assert params.remove.called == gpu
 
   def test_reset_recomputes_runner_from_surviving_slot(self):
     tinygrad = int(custom.ModelManagerSP.Runner.tinygrad)

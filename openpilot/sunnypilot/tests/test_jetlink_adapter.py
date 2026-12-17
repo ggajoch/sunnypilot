@@ -1,6 +1,8 @@
 import os
 import sys
+import tempfile
 from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 
@@ -13,6 +15,8 @@ from openpilot.sunnypilot import jetlink_adapter
 # launch_chffrplus.sh links jetlink in on device
 sys.path.insert(0, os.path.join(BASEDIR, 'jetlink_repo'))
 
+from jetlink.openpilot.models import Models
+from jetlink.openpilot.settings import FileParams, Settings
 from jetlink.openpilot.testing import FakeSubMaster, check_adapter, check_fallback, check_seam
 
 
@@ -49,6 +53,26 @@ class TestJetlinkAdapter(OpenpilotTestCase):
     assert jetlink_adapter.link_on()
     assert jetlink_adapter.status().mode == 'usb'
     assert jetlink_adapter.should_run(False, None, None)
+
+  def test_big_model_pick_goes_both_ways(self):
+    here, there = 'a' * 40, 'b' * 40
+    adapter = jetlink_adapter.adapter()
+    Params().put(adapter.KEYS.catalog, {'bundles': [{'ref': here}, {'ref': there}]}, block=True)
+    Params().put(adapter.KEYS.big_model, {'ref': here, 'displayName': 'Here'}, block=True)
+    assert adapter.KEYS.big_model in Settings(FileParams(adapter.params_dir()), adapter.KEYS).marks()  # jetlinkd connects when it changes
+
+    with tempfile.TemporaryDirectory() as root, mock.patch.object(adapter, 'model_root', return_value=root), \
+         mock.patch.object(adapter, 'put') as put:
+      models = Models(adapter)
+      asked = models.hello_pick()
+      assert asked is not None and asked['ref'] == here
+      models.heard({'pick': {'ref': here, 'age_s': 0}}, asked)
+      models.adopt()
+      put.assert_not_called()
+
+      models.heard({'pick': {'ref': there, 'name': 'There', 'age_s': 0}}, asked)
+      models.adopt()
+      put.assert_called_once_with('ModelManager_DownloadRef', there)  # the model manager fills the slot
 
   def test_engaged_counts_mads(self):
     adapter = jetlink_adapter.adapter()

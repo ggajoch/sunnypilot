@@ -6,6 +6,7 @@ resident USB gadget owner, so the top level is the standard library only.
 """
 import functools
 import os
+from dataclasses import replace
 
 API = 4  # the jetlink.openpilot API this adapter is written to
 OWNER = 'jetlinkd'
@@ -16,7 +17,9 @@ def _adapter_class():
   from jetlink.openpilot.stock import Stock
 
   class Adapter(Stock):
-    # Stock's KEYS name no model slot or catalog: jetlink runs the model picked on the PC, else its default
+    # the model manager's big-model slot. Never without catalog: jetlink would then write its own short dict into it
+    KEYS = replace(Stock.KEYS, big_model='ModelManager_ActiveBundleChestnut', catalog='ModelManager_ModelsCache_Chestnut',
+                   select='ModelManager_DownloadRef')
     IN_CONTROL_SERVICES = ('carState', 'carControl', 'carControlSP')
 
     def engaged(self, sm) -> bool:
