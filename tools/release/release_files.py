@@ -21,6 +21,9 @@ blacklist = [
   ".gitmodules",
   ".run/",
   ".idea/",
+
+  # the comma only needs jetlink's Python package
+  "^jetlink_repo/(?!jetlink/|scripts/comma/|LICENSE$)",
 ]
 
 # gets you through the blacklist

@@ -9,7 +9,7 @@ env:
 
 on:
   push:
-    branches: [ yaris-dev, gg-dev ]
+    branches: [ yaris-dev, gg-dev, gg-jetlink-dev ]
   workflow_dispatch:
 
 permissions:

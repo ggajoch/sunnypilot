@@ -17,6 +17,10 @@
   path = tinygrad_repo
   url = https://github.com/sunnypilot/tinygrad.git
   shallow = true
+[submodule "jetlink"]
+  path = jetlink_repo
+  url = https://github.com/zoompilot/jetlink.git
+  shallow = true
 [submodule "sunnypilot/neural_network_data"]
 	path = openpilot/sunnypilot/neural_network_data
   url = https://github.com/sunnypilot/neural-network-data.git

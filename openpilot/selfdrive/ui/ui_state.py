@@ -225,7 +225,8 @@ class UIState(UIStateSP):
       if self.started:
         self._started_frame = self.sm.frame
         self.started_time = time.monotonic()
-        self.chestnut_present = self.sm["deviceState"].chestnutPresent or (self.chestnut_compiled and self.usb_connected and not usb_host_connected())
+        self.chestnut_present = self.sm["deviceState"].chestnutPresent or \
+          (self.chestnut_compiled and self.usb_connected and not usb_host_connected() and self.jetlink is None)
 
       for callback in self._offroad_transition_callbacks:
         callback()
@@ -233,6 +234,13 @@ class UIState(UIStateSP):
       self._started_prev = self.started
 
   def _update_chestnut_state(self) -> None:
+    if (jetlink := self.jetlink) is not None:
+      # the same icon for jetlink's big model; waiting is a loaded model that needs openpilot disengaged to take over
+      running_big = self.sm.alive["modelV2"] and self.sm["modelV2"].big
+      icon = jetlink.icon(self.started, self.received_since_started("modelV2"), running_big, jetlink.running or 'none')
+      self.chestnut_state = ChestnutState.READY if icon == 'waiting' else ChestnutState(icon)
+      return
+
     detected = self.sm["deviceState"].chestnutPresent
     if not self.started:
       self.chestnut_present = detected
